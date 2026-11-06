@@ -4,7 +4,7 @@ module christmas_hat;
 import saxs : Saxs, BodyPart, Position, Vertex;
 import dlib.math : Vector2f, Vector3f;
 import dlib.image.color : Color4f;
-import std.math : cos, sin, PI;
+import std.math : abs, cos, sin, PI;
 import util : makeOnePixelImage;
 
 void addCharlotteHat(B)(ref Saxs!B model){
@@ -31,6 +31,53 @@ void addButaHat(B)(ref Saxs!B model){
 	// Original Ambassador Buta: bone 14 carries the head.
 	if(model.bones.length!=30 || model.bodyParts.length!=9) return;
 	addHat!B(model,14,Vector3f(0,0.08f,0.09f),1.15f);
+	addButaBeard!B(model);
+}
+
+private void addButaBeard(B)(ref Saxs!B model){
+	// Overlapping tapered locks add depth and follow the animated head bone.
+	import dlib.image : image;
+	enum locks=9, rings=8, segments=10, headBone=14;
+	auto hair=image(64,64,4);
+	auto pixels=hair.data;
+	foreach(y;0..64) foreach(x;0..64){
+		auto fiber=cast(int)(13.0f*sin(x*0.72f+3.0f*sin(y*0.08f)));
+		auto noise=cast(int)((x*19+y*11+(x*y)%17)%13);
+		auto shade=cast(ubyte)(221+fiber+noise);
+		auto p=(y*64+x)*4;
+		pixels[p]=shade; pixels[p+1]=shade; pixels[p+2]=cast(ubyte)(shade-5); pixels[p+3]=255;
+	}
+	BodyPart!B part;
+	part.texture=B.makeTexture(hair,false);
+	foreach(lock;0..locks){
+		auto t=2.0f*lock/(locks-1)-1.0f;
+		auto cheek=1.0f-t*t;
+		auto length=0.18f+0.14f*cheek;
+		auto first=cast(uint)part.vertices.length;
+		foreach(row;0..rings+1){
+			auto v=cast(float)row/rings;
+			auto radiusX=0.052f*(1.0f-0.75f*v);
+			auto radiusY=0.075f*(1.0f-0.55f*v);
+			foreach(segment;0..segments+1){
+				auto angle=cast(float)(2.0*PI*segment/segments);
+				auto c=cos(angle),s=sin(angle);
+				auto offset=Vector3f(0.20f*t*(1.0f-0.28f*v)+radiusX*c,
+					0.28f+0.07f*cheek+0.09f*v+radiusY*s,
+					-0.10f-0.03f*abs(t)-length*v);
+				auto normal=Vector3f(c,s,-0.2f).normalized();
+				auto index=cast(int)model.positions.length;
+				model.positions~=Position(headBone,offset,1.0f,normal);
+				part.vertices~=Vertex([index],Vector2f(cast(float)segment/segments,v));
+			}
+		}
+		foreach(row;0..rings) foreach(segment;0..segments){
+			auto a=first+cast(uint)(row*(segments+1)+segment), b=a+1;
+			auto c=a+segments+1, d=c+1;
+			part.faces~=[a,c,b];
+			part.faces~=[b,c,d];
+		}
+	}
+	model.bodyParts~=part;
 }
 
 void addHachimenHats(B)(ref Saxs!B model){
