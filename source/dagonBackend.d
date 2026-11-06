@@ -181,11 +181,17 @@ final class SacScene: Scene{
 	}
 
 
+	private int santaButaWizard(){
+		if(!options.santaButa || !controller || controller.controlledSlot<0 ||
+		    controller.controlledSlot>=state.slots.length) return 0;
+		return state.slots[controller.controlledSlot].wizard;
+	}
+
 	override void renderShadowCastingEntities3D(RenderingContext* rc){
 		scope(exit) frameprof.markRender("shadow");
 		super.renderShadowCastingEntities3D(rc);
 		if(!state) return;
-		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame};
+		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
 		renderer.renderShadowCastingEntities3D(r3dopt,state.current,info,rc);
 	}
 
@@ -201,7 +207,7 @@ final class SacScene: Scene{
 		}
 		super.renderOpaqueEntities3D(rc);
 		if(!state) return;
-		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame};
+		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
 		renderer.renderOpaqueEntities3D(r3dopt,state.current,info,rc);
 	}
 	override void renderTransparentEntities3D(RenderingContext* rc){
@@ -373,6 +379,11 @@ final class SacScene: Scene{
 		camera.distance=max(camera.distance,4.5f);
 		camera.floatingHeight=1.75f*height-1.15f;
 		camera.focusHeight=camera.floatingHeight-0.3f*(height-1.0f);
+		if(target==santaButaWizard()){
+		camera.floatingHeight*=1.30f;
+			camera.zoom=max(camera.zoom,0.32f);
+			camera.targetZoom=camera.zoom;
+		}
 		updateCameraPosition(Duration.zero,true,false);
 	}
 

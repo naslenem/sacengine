@@ -17,6 +17,7 @@ import state,sacobject,sacspell,nttData,sacmap,levl,form,sacform,sacfont;
 import trig_state: genericTriggerText, triggerResourceFilename;
 import trig: godToString, narratorToString, TrigGod, TrigNarrator, TrigColor;
 import util;
+import santa_buta : SantaButaRig;
 
 struct Camera{
 	int target=0;
@@ -1430,10 +1431,29 @@ struct Renderer(B){
 		bool enableBloodStains=true;
 		bool enableScars=true;
 		int committedFrame=-1; // scars of later frames may still be rolled back
+		int santaButaId;
 	}
 
+	private SantaButaRig!B santaButa;
+
 	void renderNTTs(RenderMode mode)(R3DOpt options,ObjectState!B state,ref RenderInfo!B info,B.RenderContext rc){
-		static void render(T)(ref T objects,Renderer!B* self,bool enableWidgets,ObjectState!B state,RenderInfo!B* info,B.RenderContext rc,bool onlyOpaqueEffects=false){ // TODO: why does this need to be static? DMD bug?
+		int mountedWizard=0;
+		static if(mode==RenderMode.opaque){
+			auto id=options.santaButaId;
+			if(id && state.isValidTarget(id,TargetType.creature)){
+				static bool drawMount(T)(ref T objects,int index,Renderer!B* self,ObjectState!B state,B.RenderContext rc){
+					static if(T.renderMode==RenderMode.transparent) return false;
+					else {
+						if(rc.shadowMode && objects.creatureStatss[index].effects.stealth) return false;
+						return self.santaButa.draw(objects.sacObject,objects.ids[index],objects.positions[index],
+							objects.scales[index],objects.creatureStates[index],objects.animationStates[index],
+							objects.frames[index]/updateAnimFactor,state,rc);
+					}
+				}
+				if(state.movingObjectReadById!(drawMount,()=>false)(id,&this,state,rc)) mountedWizard=id;
+			}
+		}
+		static void render(T)(ref T objects,Renderer!B* self,bool enableWidgets,ObjectState!B state,RenderInfo!B* info,B.RenderContext rc,int mountedWizard,bool onlyOpaqueEffects=false){ // TODO: why does this need to be static? DMD bug?
 			static if(is(typeof(objects.sacObject))){
 				auto sacObject=objects.sacObject;
 				enum isMoving=is(T==MovingObjects!(B, renderMode), RenderMode renderMode);
@@ -1474,6 +1494,7 @@ struct Renderer(B){
 						bool fasterStandupTimes=state.fasterStandupTimes;
 						auto mesh=sacObject.saxsi.meshes[i];
 						foreach(j;0..objects.length){ // TODO: use instanced rendering instead
+							if(objects.ids[j]==mountedWizard) continue;
 							if(rc.shadowMode&&objects.creatureStatss[j].effects.stealth) continue;
 							material.backend.setTransformationScaled(objects.positions[j], objects.rotations[j], objects.scales[j]*Vector3f(1.0f,1.0f,1.0f), rc);
 							auto id=objects.ids[j];
@@ -3902,7 +3923,7 @@ struct Renderer(B){
 			}else static assert(0);
 		}
 		with(EachByTypeFlags)
-			state.eachByType!(render,movingFirst|particlesBeforeEffects|opaqueEffectsBeforeParticles)(&this,options.enableWidgets,state,&info,rc);
+			state.eachByType!(render,movingFirst|particlesBeforeEffects|opaqueEffectsBeforeParticles)(&this,options.enableWidgets,state,&info,rc,mountedWizard);
 	}
 
 	bool selectionUpdated=false;

@@ -93,7 +93,7 @@ private void addHat(B)(ref Saxs!B model,int headBone,Vector3f base,float scale){
 	void addPart(Ring[] rings, Color4f color){
 		BodyPart!B part;
 		part.texture=B.makeTexture(makeOnePixelImage(color),false);
-		foreach(ring; rings){
+		foreach(r, ring; rings){
 			foreach(i; 0..segments){
 				auto angle=cast(float)(2.0*PI*i/segments);
 				auto c=cos(angle), s=sin(angle);
@@ -101,7 +101,7 @@ private void addHat(B)(ref Saxs!B model,int headBone,Vector3f base,float scale){
 				auto normal=Vector3f(c,s,0.3f).normalized();
 				auto index=cast(int)model.positions.length;
 				model.positions~=Position(headBone,offset,1.0f,normal);
-				part.vertices~=Vertex([index],Vector2f(0.5f,0.5f));
+				part.vertices~=Vertex([index],Vector2f(cast(float)i/segments,cast(float)r/(rings.length-1)));
 			}
 		}
 		foreach(r; 0..rings.length-1) foreach(i; 0..segments){
