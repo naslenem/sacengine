@@ -9,7 +9,7 @@ import sacobject : SacObject;
 import santa_buta_model;
 import saxs : Saxs, createBoneMeshes;
 import state : CreatureState, CreatureMovement, CreatureMode, ObjectState, updateAnimFactor;
-import std.algorithm : among, clamp;
+import std.algorithm : among, clamp, min;
 import std.math : abs, atan2;
 import sxsk : Pose, maxNumBones;
 import util : facingQuaternion;
@@ -131,13 +131,18 @@ struct SantaButaRig(B) {
         auto tilt = yaw * rotationQuaternion(Axis.x, pitch);
         auto scale3 = Vector3f(scale, scale, scale);
 
+        auto run = jadugarr.animations[AnimationState.run].frames;
         if (lastWizard != id || world.frame < lastFrame || world.frame-lastFrame > 60) {
             gait = 0;
         } else if (lastFrame != world.frame) {
             auto distance = (position.xy-lastPosition.xy).length;
             if (distance < 2.5f*scale) {
-                auto turnDistance = 1.8f*scale*abs(actor.rotationSpeedCurrent)*(world.frame-lastFrame);
-                gait += (distance + turnDistance)/(2.3f*scale);
+                auto ticks = world.frame-lastFrame;
+                auto turnDistance = 1.8f*scale*abs(actor.rotationSpeedCurrent)*ticks;
+                // Scale with travel and turns, up to the original animation rate.
+                enum float distancePerCycle = 12.0f;
+                auto nativeAdvance = cast(float)ticks/(updateAnimFactor*run.length);
+                gait += min((distance + turnDistance)/(distancePerCycle*scale), nativeAdvance);
                 gait -= cast(int)gait;
             }
         }
@@ -159,7 +164,7 @@ struct SantaButaRig(B) {
         sleigh.draw(position, tilt, scale3, still[], rc);
 
         bool trotting = abs(actor.speed) > 0.10f || abs(actor.rotationSpeedCurrent) > 0.008f;
-        auto cycle = jadugarr.animations[trotting ? AnimationState.run : AnimationState.stance1].frames;
+        auto cycle = trotting ? run : jadugarr.animations[AnimationState.stance1].frames;
         float size = scale*reindeerScale;
         Vector3f[2] drawFrom;
         foreach (i, side; [-1.0f, 1.0f])
