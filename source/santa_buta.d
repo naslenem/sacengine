@@ -5,7 +5,7 @@ import christmas_hat : addButaHat;
 import dlib.image.color : Color4f;
 import dlib.math;
 import nttData : WizardTag;
-import sacobject : SacObject;
+import sacobject : RenderMode, SacObject;
 import santa_buta_model;
 import saxs : Saxs, createBoneMeshes;
 import state : CreatureState, CreatureMovement, CreatureMode, ObjectState, updateAnimFactor;
@@ -16,9 +16,9 @@ import util : facingQuaternion;
 
 private struct CostumeMesh(B) {
     B.BoneMesh[] meshes;
-    B.Material[] lit, shadow;
+    B.Material[] lit, shadow, translucent;
 
-    void load(ref Saxs!B model) {
+    void load(ref Saxs!B model, bool needsTransparency = false) {
         meshes = createBoneMeshes!B(model, Pose.init);
         foreach (ref part; model.bodyParts) {
             auto surface = B.makeMaterial(B.boneMaterialBackend);
@@ -30,6 +30,13 @@ private struct CostumeMesh(B) {
             auto silhouette = B.makeMaterial(B.boneShadowBackend);
             silhouette.diffuse = part.texture;
             shadow ~= silhouette;
+            if (needsTransparency) {
+                auto ghost = B.makeMaterial(B.shadelessBoneMaterialBackend);
+                ghost.depthWrite = false;
+                ghost.blending = B.Blending.Transparent;
+                ghost.diffuse = part.texture;
+                translucent ~= ghost;
+            }
         }
     }
 
@@ -59,14 +66,12 @@ struct SantaButaRig(B) {
     private Vector3f lastPosition;
     private float gait = 0;
 
-    private bool load(SacObject!B buta) {
+    bool loadCostume(SacObject!B buta) {
+        if (buta.nttTag != WizardTag.ambassadorButa) return false;
         if (rider.meshes.length) return true;
-        auto deer = SacObject!B.get(WizardTag.jadugarr);
         auto butaModel = buta.saxsi.saxs;
         if (buta.tag != "atub" || butaModel.bones.length != 30 ||
-            (butaModel.bodyParts.length != 9 && butaModel.bodyParts.length != 13) ||
-            deer.tag != "rwnj" || deer.saxsi.saxs.bones.length != 32 ||
-            deer.saxsi.saxs.bodyParts.length != 11 || !deer.animations[AnimationState.run].frames.length)
+            (butaModel.bodyParts.length != 9 && butaModel.bodyParts.length != 13))
             return false;
 
         // Reuse the UVs from the first SAXS load. Its decoder prepares ring
@@ -82,13 +87,31 @@ struct SantaButaRig(B) {
             riderModel.positions = butaModel.positions.dup;
             addButaHat(riderModel);
         }
+        rider.load(riderModel, true);
+        return true;
+    }
+
+    @property B.BoneMesh[] costumeMeshes() {
+        return rider.meshes;
+    }
+
+    B.Material[] costumeMaterials(RenderMode mode, bool shadowMode) {
+        if (shadowMode) return rider.shadow;
+        return mode == RenderMode.opaque ? rider.lit : rider.translucent;
+    }
+
+    private bool loadMount() {
+        if (jadugarr) return true;
+        auto deer = SacObject!B.get(WizardTag.jadugarr);
+        if (deer.tag != "rwnj" || deer.saxsi.saxs.bones.length != 32 ||
+            deer.saxsi.saxs.bodyParts.length != 11 || !deer.animations[AnimationState.run].frames.length)
+            return false;
         auto reindeerModel = deer.saxsi.saxs;
         reindeerModel.positions = reindeerModel.positions.dup;
         reindeerModel.bodyParts = reindeerModel.bodyParts.dup;
         santaReindeer(reindeerModel);
         auto sled = santaSleigh!B();
         auto rope = santaTrace!B();
-        rider.load(riderModel);
         reindeer.load(reindeerModel);
         sleigh.load(sled);
         trace.load(rope);
@@ -110,15 +133,15 @@ struct SantaButaRig(B) {
         segment(middle, end);
     }
 
-    // Returns true when the renderer should skip this wizard's normal mesh.
-    bool draw(SacObject!B buta, int id, Vector3f position, float scale, ref const CreatureState actor,
+    // The mounted pose replaces the wizard's regular costume draw.
+    bool drawMounted(SacObject!B buta, int id, Vector3f position, float scale, ref const CreatureState actor,
         AnimationState animation, int frame, ObjectState!B world, B.RenderContext rc) {
-        if (buta.nttTag != WizardTag.ambassadorButa || actor.movement != CreatureMovement.onGround ||
+        if (actor.movement != CreatureMovement.onGround ||
             !actor.mode.among(CreatureMode.idle, CreatureMode.moving, CreatureMode.casting,
                 CreatureMode.stationaryCasting, CreatureMode.castingMoving,
                 CreatureMode.meleeMoving, CreatureMode.meleeAttacking))
             return false;
-        if (!load(buta)) return false;
+        if (!loadMount()) return false;
 
         auto yaw = facingQuaternion(actor.facing);
         auto fore = yaw.rotate(Vector3f(0, 1.22f*scale, 0));
