@@ -43,8 +43,7 @@ struct Options{
 	bool freetypeFonts=true;
 	bool printFps=false;
 	// Client-only cosmetic; never included in network or simulation settings.
-	bool localChristmasHat=false;
-	bool santaButa=false; // offline easter egg
+	bool localChristmas=false;
 	// audio options
 	float volume=1.0f;
 	float musicVolume=1.0f;

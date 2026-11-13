@@ -146,13 +146,6 @@ GameInit!B gameInit(B,R)(Sides!B sides_,R playerSettings,ref Options options){
 			}
 		}
 	}
-	if(options.santaButa){
-		import nttData : WizardTag;
-		auto index=gameInit.slots[options.slot].wizardIndex;
-		enforce(index>=0,"--santa-buta requires an active player slot");
-		gameInit.wizards[index].tag=WizardTag.ambassadorButa;
-		if(!gameInit.wizards[index].name.length) gameInit.wizards[index].name="Santa Buta";
-	}
 	gameInit.gameMode=options.gameMode;
 	gameInit.gameModeParam=options.gameModeParam;
 	gameInit.replicateCreatures=options.replicateCreatures;

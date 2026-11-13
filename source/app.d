@@ -580,16 +580,10 @@ int run(string[] args){
 	Options options={ settings: { commit: commit } };
 	options.slot=int.min;
 	if(auto r=applySettings(args[1..$],options)) return r;
-	import assets : localChristmasHat;
-	localChristmasHat=options.localChristmasHat;
+	import assets : localChristmas;
+	localChristmas=options.localChristmas;
 	if(options.slot==int.min) options.slot=options.observer?-1:0;
 	if(auto r=finalizeSettings(options)) return r;
-	if(options.santaButa && (options.host || options.joinIP.length || options.noMap ||
-	    options.observer || options.slot<0 || options.slot>=options.numSlots ||
-	    options.playbackFilename.length || options.continueFilename.length || options.gameMode==GameMode.scenario)){
-		stderr.writeln("error: --santa-buta requires a new offline match with a player slot");
-		return 1;
-	}
 	writeln("SacEngine build ",__DATE__," ",__TIME__,commit.length?text(", commit ",commit):"");
 	import audio;
 	if(!loadAudio()){

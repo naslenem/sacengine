@@ -182,9 +182,13 @@ final class SacScene: Scene{
 
 
 	private int santaButaWizard(){
-		if(!options.santaButa || !controller || controller.controlledSlot<0 ||
+		if(!options.localChristmas || !state || !controller || controller.controlledSlot<0 ||
 		    controller.controlledSlot>=state.slots.length) return 0;
-		return state.slots[controller.controlledSlot].wizard;
+		auto id=state.slots[controller.controlledSlot].wizard;
+		if(!id || !state.current.isValidTarget(id,TargetType.creature)) return 0;
+		auto isButa=state.current.movingObjectReadById!(
+			(ref objects,index)=>objects.sacObject.nttTag==WizardTag.ambassadorButa,()=>false)(id);
+		return isButa?id:0;
 	}
 
 	override void renderShadowCastingEntities3D(RenderingContext* rc){
@@ -380,7 +384,7 @@ final class SacScene: Scene{
 		camera.floatingHeight=1.75f*height-1.15f;
 		camera.focusHeight=camera.floatingHeight-0.3f*(height-1.0f);
 		if(target==santaButaWizard()){
-		camera.floatingHeight*=1.30f;
+			camera.floatingHeight*=1.30f;
 			camera.zoom=max(camera.zoom,0.32f);
 			camera.targetZoom=camera.zoom;
 		}

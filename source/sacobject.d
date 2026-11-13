@@ -667,7 +667,7 @@ final class SacObject(B){
 		}
 		else static assert(0);
 		auto model=saxsModls[dat2.saxsModel];
-		import assets : localChristmasHat;
+		import assets : localChristmas;
 		saxsi=SaxsInstance!B(loadSaxs!B(model));
 		auto anims=&dat2.animations;
 		auto animIDs=dat2.animations.animations[];
@@ -708,7 +708,7 @@ final class SacObject(B){
 			this.transparentMaterials=sac.transparentMaterials;
 			this.shadowMaterials=sac.shadowMaterials;
 		}else{
-			if(localChristmasHat){
+			if(localChristmas){
 				import christmas_hat : addCharlotteHat, addEldredHat, addSorchaHat, addButaHat, addHachimenHats;
 				if(tag==WizardTag.charlotte && dat2.saxsModel=="rdps")
 					addCharlotteHat!B(saxsi.saxs);
