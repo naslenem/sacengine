@@ -2,6 +2,8 @@ module santa_buta;
 
 import animations : AnimationState;
 import christmas_hat : addButaHat;
+import core.time : Duration;
+import derelict.opengl : glActiveTexture, GL_TEXTURE0;
 import dlib.image.color : Color4f;
 import dlib.math;
 import nttData : WizardTag;
@@ -17,10 +19,12 @@ import util : facingQuaternion;
 private struct CostumeMesh(B) {
     B.BoneMesh[] meshes;
     B.Material[] lit, shadow, translucent;
+    private B.Texture[] textures;
 
     void load(ref Saxs!B model, bool needsTransparency = false) {
         meshes = createBoneMeshes!B(model, Pose.init);
         foreach (ref part; model.bodyParts) {
+            textures ~= part.texture;
             auto surface = B.makeMaterial(B.boneMaterialBackend);
             surface.diffuse = part.texture;
             surface.specular = Color4f(0.5f, 0.5f, 0.5f, 1);
@@ -45,14 +49,21 @@ private struct CostumeMesh(B) {
         auto info = wizardId ? Vector4f(2.0f, wizardId >> 16, wizardId & 0xffff, 1.0f)
                              : Vector4f(0, 0, 0, 0);
         auto materials = rc.shadowMode ? shadow : lit;
-        foreach (i, material; materials) {
-            material.bind(rc);
-            material.backend.setTransformationScaled(position, rotation, scale, rc);
-            material.backend.setInformation(info);
-            if (rc.shadowMode) B.boneShadowBackend.setPose(pose);
-            else B.boneMaterialBackend.setPose(pose);
-            meshes[i].render(rc);
-            material.unbind(rc);
+        if (!materials.length) return;
+        // Every part created by load has the same surface settings; only its
+        // diffuse texture differs. Keep those settings and the skeleton bound
+        // while drawing the parts in their original order.
+        auto material = materials[0];
+        material.bind(rc);
+        scope(exit) material.unbind(rc);
+        material.backend.setTransformationScaled(position, rotation, scale, rc);
+        material.backend.setInformation(info);
+        if (rc.shadowMode) B.boneShadowBackend.setPose(pose);
+        else B.boneMaterialBackend.setPose(pose);
+        glActiveTexture(GL_TEXTURE0);
+        foreach (i, mesh; meshes) {
+            textures[i].bind();
+            mesh.render(rc);
         }
     }
 }
@@ -65,6 +76,26 @@ struct SantaButaRig(B) {
     private int lastWizard, lastFrame = -1;
     private Vector3f lastPosition;
     private float gait = 0;
+    private struct Placement {
+        Vector3f position;
+        Quaternionf rotation;
+        Vector3f scale;
+    }
+    private Placement riderPlacement, sleighPlacement;
+    private Placement[reindeerOffsets.length] deerPlacements;
+    private Matrix4f[][reindeerOffsets.length] deerPoses;
+    private Placement[2*reindeerOffsets.length] traces;
+    private size_t[reindeerOffsets.length] traceEnds;
+    private size_t traceCount;
+    private Matrix4f[maxNumBones] seated;
+    private bool prepared;
+    private ObjectState!B preparedWorld;
+    private Duration preparedTime;
+    private int preparedId, preparedFrame, preparedAnimationFrame;
+    private AnimationState preparedAnimation;
+    private Vector3f preparedPosition;
+    private float preparedScale=0, preparedFacing=0, preparedSpeed=0, preparedTurn=0;
+    private bool preparedStandup;
 
     bool loadCostume(SacObject!B buta) {
         if (buta.nttTag != WizardTag.ambassadorButa) return false;
@@ -120,14 +151,14 @@ struct SantaButaRig(B) {
         return true;
     }
 
-    private void drawTrace(Vector3f start, Vector3f end, float scale, B.RenderContext rc) {
+    private void prepareTrace(Vector3f start, Vector3f end, float scale) {
         auto middle = 0.5f*(start+end) - Vector3f(0, 0, 0.07f*scale);
         void segment(Vector3f a, Vector3f b) {
             auto delta = b-a;
             auto length = delta.length;
             if (length < 0.001f) return;
             auto rotation = rotationBetween(Vector3f(0, 0, 1), delta/length);
-            trace.draw(a, rotation, Vector3f(scale, scale, length), still[], rc);
+            traces[traceCount++] = Placement(a, rotation, Vector3f(scale, scale, length));
         }
         segment(start, middle);
         segment(middle, end);
@@ -139,9 +170,46 @@ struct SantaButaRig(B) {
         if (actor.movement != CreatureMovement.onGround ||
             !actor.mode.among(CreatureMode.idle, CreatureMode.moving, CreatureMode.casting,
                 CreatureMode.stationaryCasting, CreatureMode.castingMoving,
-                CreatureMode.meleeMoving, CreatureMode.meleeAttacking))
+                CreatureMode.meleeMoving, CreatureMode.meleeAttacking)) {
+            prepared = false;
             return false;
+        }
         if (!loadMount()) return false;
+
+        // Each shadow cascade and the main view use the same placement. The
+        // presentation time also changes on frames between simulation ticks.
+        if (!prepared || preparedWorld !is world || preparedTime != rc.time ||
+            preparedId != id || preparedFrame != world.frame ||
+            preparedAnimation != animation || preparedAnimationFrame != frame ||
+            preparedPosition != position || preparedScale != scale ||
+            preparedFacing != actor.facing || preparedSpeed != actor.speed ||
+            preparedTurn != actor.rotationSpeedCurrent || preparedStandup != world.fasterStandupTimes) {
+            prepareMounted(buta, id, position, scale, actor, animation, frame, world);
+            preparedWorld = world; preparedTime = rc.time;
+            preparedId = id; preparedFrame = world.frame;
+            preparedAnimation = animation; preparedAnimationFrame = frame;
+            preparedPosition = position; preparedScale = scale;
+            preparedFacing = actor.facing; preparedSpeed = actor.speed;
+            preparedTurn = actor.rotationSpeedCurrent; preparedStandup = world.fasterStandupTimes;
+            prepared = true;
+        }
+        rider.draw(riderPlacement.position, riderPlacement.rotation, riderPlacement.scale,
+            seated[0..riderModel.bones.length], rc, id);
+        sleigh.draw(sleighPlacement.position, sleighPlacement.rotation, sleighPlacement.scale, still[], rc);
+        size_t firstTrace = 0;
+        foreach (i, placement; deerPlacements) {
+            reindeer.draw(placement.position, placement.rotation, placement.scale, deerPoses[i], rc);
+            foreach (j; firstTrace..traceEnds[i]) {
+                auto part = traces[j];
+                trace.draw(part.position, part.rotation, part.scale, still[], rc);
+            }
+            firstTrace = traceEnds[i];
+        }
+        return true;
+    }
+
+    private void prepareMounted(SacObject!B buta, int id, Vector3f position, float scale,
+        ref const CreatureState actor, AnimationState animation, int frame, ObjectState!B world) {
 
         auto yaw = facingQuaternion(actor.facing);
         auto fore = yaw.rotate(Vector3f(0, 1.22f*scale, 0));
@@ -179,17 +247,16 @@ struct SantaButaRig(B) {
             ? buta.animations[AnimationState.stance1].frames[(world.frame/updateAnimFactor) %
                 buta.animations[AnimationState.stance1].frames.length]
             : buta.getRenderFrame(animation, frame, world.fasterStandupTimes);
-        Matrix4f[maxNumBones] seated;
         auto matrices = seated[0..riderModel.bones.length];
         santaSeatedPose(riderModel, upper, matrices);
-        rider.draw(position + tilt.rotate(Vector3f(0, 0, santaSeatLift*scale)),
-            tilt, scale3, matrices, rc, id);
-        sleigh.draw(position, tilt, scale3, still[], rc);
+        riderPlacement = Placement(position + tilt.rotate(Vector3f(0, 0, santaSeatLift*scale)), tilt, scale3);
+        sleighPlacement = Placement(position, tilt, scale3);
 
         bool trotting = abs(actor.speed) > 0.10f || abs(actor.rotationSpeedCurrent) > 0.008f;
         auto cycle = trotting ? run : jadugarr.animations[AnimationState.stance1].frames;
         float size = scale*reindeerScale;
         Vector3f[2] drawFrom;
+        traceCount = 0;
         foreach (i, side; [-1.0f, 1.0f])
             drawFrom[i] = position + tilt.rotate(scale*sleighHitch(side));
         foreach (i, offset; reindeerOffsets) {
@@ -198,12 +265,13 @@ struct SantaButaRig(B) {
             size_t phase = trotting ? cast(size_t)((gait + 0.23f*i)*cycle.length)
                                     : world.frame/updateAnimFactor + 11*i;
             auto pose = cycle[phase % cycle.length].matrices;
-            reindeer.draw(deerPosition, yaw, Vector3f(size, size, size), pose, rc);
+            deerPlacements[i] = Placement(deerPosition, yaw, Vector3f(size, size, size));
+            deerPoses[i] = pose;
             auto side = i%2 == 0 ? -1.0f : 1.0f;
             auto rearHitch = deerPosition + yaw.rotate(size*reindeerHitch(side, false, pose));
-            drawTrace(drawFrom[i%2], rearHitch, scale, rc);
+            prepareTrace(drawFrom[i%2], rearHitch, scale);
             drawFrom[i%2] = deerPosition + yaw.rotate(size*reindeerHitch(side, true, pose));
+            traceEnds[i] = traceCount;
         }
-        return true;
     }
 }

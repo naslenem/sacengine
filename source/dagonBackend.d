@@ -16,6 +16,13 @@ import renderer,audioBackend;
 import frameprof;
 import loading: loadingStatus, loadingScreenSample;
 import bots.shiny: SideType;
+import christmas_weather : ChristmasSnowfall, WinterTerrainBackend, WinterObjectBackend;
+import christmas_drifts : ChristmasDrifts;
+import christmas_lights : ChristmasLights;
+import christmas_caps : ChristmasCaps;
+import christmas_frost : applyWinterAtmosphere,winterProtectedModel;
+import christmas_spindrift : ChristmasSpindrift;
+import christmas_cozy : cozyWinterLook,applyCozyWinterAtmosphere;
 
 final class SacScene: Scene{
 	//OBJAsset aOBJ;
@@ -51,6 +58,14 @@ final class SacScene: Scene{
 	@property ref float screenScaling(){ return info.screenScaling; }
 	@property ref SpellType spellbookTab(){ return info.spellbookTab; }
 	Renderer!DagonBackend renderer;
+	private ChristmasSnowfall christmasSnowfall;
+	private ChristmasSpindrift christmasSpindrift;
+	private WinterTerrainBackend winterTerrain;
+	private WinterObjectBackend winterObjects;
+	private float winterSeconds;
+	private ChristmasDrifts!DagonBackend christmasDrifts;
+	private ChristmasLights!DagonBackend christmasLights;
+	private ChristmasCaps!DagonBackend christmasCaps;
 	void switchSpellbookTab(SpellType newTab){
 		if(spellbookTab==newTab) return;
 		if(audio) audio.playSound("okub");
@@ -197,6 +212,9 @@ final class SacScene: Scene{
 		if(!state) return;
 		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
 		renderer.renderShadowCastingEntities3D(r3dopt,state.current,info,rc);
+		if(options.localChristmas) christmasDrifts.draw(state.current,info,rc);
+		if(options.localChristmas) christmasCaps.draw(state.current,info,rc);
+		if(options.localChristmas) christmasLights.drawShadow(state.current,info,rc,winterSeconds);
 	}
 
 	override void renderOpaqueEntities3D(RenderingContext* rc){
@@ -213,6 +231,9 @@ final class SacScene: Scene{
 		if(!state) return;
 		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
 		renderer.renderOpaqueEntities3D(r3dopt,state.current,info,rc);
+		if(options.localChristmas) christmasDrifts.draw(state.current,info,rc);
+		if(options.localChristmas) christmasCaps.draw(state.current,info,rc);
+		if(options.localChristmas) christmasLights.drawOpaque(state.current,info,rc,winterSeconds);
 	}
 	override void renderTransparentEntities3D(RenderingContext* rc){
 		scope(exit) frameprof.markRender("transparent");
@@ -220,6 +241,18 @@ final class SacScene: Scene{
 		if(!state) return;
 		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
 		renderer.renderTransparentEntities3D(r3dopt,state.current,info,rc);
+		if(options.localChristmas) christmasLights.drawGlow(state.current,info,rc,winterSeconds);
+		float[16] winterLanterns=0;
+		if(options.localChristmas) winterLanterns=christmasLights.snowLanterns();
+		if(christmasSpindrift) {
+			christmasSpindrift.lanterns=winterLanterns;
+			christmasSpindrift.draw(state.current.map,rc,winterSeconds,
+				winterTerrain.weatherField,terrainMaterialBackend.displacementTexture,gbuffer.positionTexture,width,height);
+		}
+        if(christmasSnowfall) {
+            christmasSnowfall.lanterns=winterLanterns;
+            christmasSnowfall.draw(rc,winterSeconds);
+        }
 	}
 	override void renderEntities2D(RenderingContext* rc){
 		scope(exit) frameprof.markRender("hud");
@@ -246,11 +279,18 @@ final class SacScene: Scene{
 		//assert(this.state is null);
 	}do{
 		this.state=state;
+		winterSeconds=0;
+		christmasLights.hide();
 		if(state){
 			Renderer!DagonBackend.EnvOpt envOpt={sunFactor: options.sunFactor,
 			                                     ambientFactor: options.ambientFactor,
 			                                     enableFog: options.enableFog};
 			renderer.setupEnvironment(envOpt,state.current.map);
+            if(options.localChristmas) {
+                applyWinterAtmosphere(environment,state.current.map.tileset);
+                applyCozyWinterAtmosphere(environment,state.current.map.tileset,cozyWinterLook());
+                christmasLights.cozy=cozyWinterLook().lamps;
+            }
 			if(audio) audio.setTileset(state.current.map.tileset);
 		}
 	}
@@ -285,6 +325,15 @@ final class SacScene: Scene{
 
 	override void onAllocate(){
 		super.onAllocate();
+		if(options.localChristmas){
+			winterTerrain=New!WinterTerrainBackend(assetManager);
+			terrainMaterialBackend=winterTerrain;
+			shadowMap.tsb.displacementTexture=winterTerrain.displacementTexture;
+			shadowMap.tsb.zeroDisplacementTexture=winterTerrain.zeroDisplacementTexture;
+			winterObjects=New!WinterObjectBackend(assetManager);
+			christmasSnowfall=New!ChristmasSnowfall(assetManager);
+			christmasSpindrift=New!ChristmasSpindrift(assetManager);
+		}
 
 		ssao.enabled=options.enableSSAO;
 		glow.enabled=options.enableGlow;
@@ -2444,6 +2493,13 @@ final class SacScene: Scene{
 
 	bool gameEnded=false;
 	override void onUpdate(Duration dt){
+		if(state && options.localChristmas){
+			winterSeconds+=dt.total!"msecs"*0.001f;
+			// Ground starts fully covered. Only the local scenery coating grows;
+			// terrain height never changes.
+			auto settled=min(1.0f,winterSeconds/120.0f);
+			winterObjects.coverage=0.70f+0.12f*settled;
+		}
 		auto fpSw=frameprof.timer();
 		scope(exit) frameprof.reportRenderedFrame(dt,fpSw.peek);
 		//writeln(DagonBackend.getTotalGPUMemory()," ",DagonBackend.getAvailableGPUMemory());
@@ -2546,6 +2602,10 @@ final class SacScene: Scene{
 		if(audio&&state) audio.update(dt,fpview.viewMatrix,state.current,renderSide);
 		updateCursor(dt);
 		updateTriggerProjection();
+        if(state && options.localChristmas) {
+            christmasLights.update(state.current,info,winterSeconds);
+            winterTerrain.setLanterns(christmasLights.snowLanterns());
+        }
 		super.onUpdate(dt);
 	}
 	bool mouseTargetValid(Target target){
@@ -3096,6 +3156,7 @@ static:
 	@property shadowMap(){ return scene.shadowMap; }     // TODO: get rid of this?
 
 	@property GeometryPassBackend defaultMaterialBackend(){ return scene.defaultMaterialBackend; }
+	@property GeometryPassBackend winterObjectMaterialBackend(){ return scene.winterObjects; }
 	@property MorphBackend morphMaterialBackend(){ return scene.morphMaterialBackend; } // TODO
 	@property ShadelessBackend shadelessMaterialBackend(){ return scene.shadelessMaterialBackend; }
 	@property ShadelessColorBackend shadelessColorMaterialBackend(){ return scene.shadelessColorMaterialBackend; }
@@ -3107,6 +3168,9 @@ static:
 
 	@property TerrainBackend2 terrainMaterialBackend(){ return scene.terrainMaterialBackend; }
 	@property TerrainShadowBackend terrainShadowBackend(){ return scene.shadowMap.tsb; }
+	void setWinterGround(SacMap!DagonBackend map,int tile,bool scarred=false){
+		if(scene.options.localChristmas && scene.winterTerrain) scene.winterTerrain.selectGround(map,tile,scarred);
+	}
 
 	void setTerrainTransformation(Vector3f position,Quaternionf rotation,RenderContext rc){
 		terrainMaterialBackend.setModelTransformation(position,rotation,rc);
@@ -3234,6 +3298,10 @@ static:
 				mat.emission=diffuse;
 				mat.energy=0.5f;
 			}
+			if(scene.winterObjects && !sobj.isSaxs && !sobj.strc && !winterProtectedModel(sobj.tag) &&
+				(sobj.isBuilding || (scene.options.enableWidgets && (sobj.tag in widgModls))) &&
+				mat.backend is scene.defaultMaterialBackend)
+				scene.winterObjects.frost.prepare(mat);
 			materials[i]=mat;
 		}
 		return materials;

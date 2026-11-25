@@ -1317,6 +1317,7 @@ struct Renderer(B){
 					B.terrainMaterialBackend.bindDetail(map.details[map.dti[i]]);
 				}else B.terrainMaterialBackend.bindDetail(null);
 				B.terrainMaterialBackend.bindEmission(map.textures[i]);
+				static if(__traits(hasMember,B,"setWinterGround")) B.setWinterGround(map,cast(int)i);
 			}
 			mesh.render(rc);
 		}
@@ -1329,6 +1330,7 @@ struct Renderer(B){
 				if(baseTile<map.dti.length) B.terrainMaterialBackend.bindDetail(map.details[map.dti[baseTile]]);
 				else B.terrainMaterialBackend.bindDetail(null);
 				B.terrainMaterialBackend.bindEmission(texture);
+				static if(__traits(hasMember,B,"setWinterGround")) B.setWinterGround(map,baseTile,true);
 			}
 			mesh.render(rc);
 		}
@@ -1337,6 +1339,7 @@ struct Renderer(B){
 				B.terrainMaterialBackend.bindDiffuse(map.textures[edgeIndex]);
 				B.terrainMaterialBackend.bindDetail(null);
 				B.terrainMaterialBackend.bindEmission(map.textures[edgeIndex]);
+				static if(__traits(hasMember,B,"setWinterGround")) B.setWinterGround(map,-1);
 			}
 			map.dynamicEdgeMesh.render(rc);
 		}
@@ -1367,6 +1370,7 @@ struct Renderer(B){
 						if(texture<map.dti.length) B.terrainMaterialBackend.bindDetail(map.details[map.dti[texture]]);
 						else B.terrainMaterialBackend.bindDetail(null);
 						B.terrainMaterialBackend.bindEmission(diffuse);
+						static if(__traits(hasMember,B,"setWinterGround")) B.setWinterGround(map,texture,diffuse !is map.textures[texture]);
 						topMesh.render(rc);
 					}
 					foreach(q;0..4){
@@ -1375,12 +1379,14 @@ struct Renderer(B){
 						B.terrainMaterialBackend.bindDiffuse(map.textures[bottomIndex]);
 						B.terrainMaterialBackend.bindDetail(null);
 						B.terrainMaterialBackend.bindEmission(map.textures[bottomIndex]);
+						static if(__traits(hasMember,B,"setWinterGround")) B.setWinterGround(map,-1);
 						bottomMesh.render(rc);
 					}
 					if(cached.edgeMesh){
 						B.terrainMaterialBackend.bindDiffuse(map.textures[edgeIndex]);
 						B.terrainMaterialBackend.bindDetail(null);
 						B.terrainMaterialBackend.bindEmission(map.textures[edgeIndex]);
+						static if(__traits(hasMember,B,"setWinterGround")) B.setWinterGround(map,-1);
 						cached.edgeMesh.render(rc);
 					}
 				}else{
@@ -1499,6 +1505,12 @@ struct Renderer(B){
 						auto originalBackend=material.backend;
 						static if(mode==RenderMode.opaque) material.backend=B.buildingSummonMaterialBackend1;
 						else material.backend=B.buildingSummonMaterialBackend2;
+						scope(success) material.backend=originalBackend;
+					}
+					static if((isStatic||isFixed)&&objects.renderMode==RenderMode.opaque){
+						auto originalBackend=material.backend;
+						if(!rc.shadowMode && originalBackend is B.defaultMaterialBackend && B.winterObjectMaterialBackend)
+							material.backend=B.winterObjectMaterialBackend;
 						scope(success) material.backend=originalBackend;
 					}
 					material.bind(rc);
