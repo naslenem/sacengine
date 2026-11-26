@@ -59,7 +59,7 @@ struct Saxs(B){
 	BodyPart!B[] bodyParts;
 }
 
-Saxs!B loadSaxs(B)(string filename){
+Saxs!B loadSaxs(B)(string filename,bool sorchaChristmas=false){
 	enforce(filename.endsWith(".SXMD"));
 	import saxs_;
 	auto saxs=loadSAXS(filename[0..$-5]~".SAXS");
@@ -219,7 +219,7 @@ Saxs!B loadSaxs(B)(string filename){
 			foreach(eface;bodyPart.explicitFaces)
 				faces~=[vrt[i][0][eface[0]],vrt[i][0][eface[1]],vrt[i][0][eface[2]]];
 		}
-		auto texture=B.makeTexture(textureImages[i],false);
+		auto texture=sorchaChristmas?B.Texture.init:B.makeTexture(textureImages[i],false);
 		//writeln(i,": ",bodyPart.flags," ",bodyPart.unknown0," ",bodyPart.unknown1);
 		//if(bodyPart.flags==0&&bodyPart.unknown0[].all!(x=>x==0)&&bodyPart.unknown1[].all!(x=>x==0)) faces=[];
 		bodyParts~=BodyPart!B(vertices,faces,texture);
@@ -242,7 +242,14 @@ Saxs!B loadSaxs(B)(string filename){
 	//writeln("numVertices: ",std.algorithm.sum(bodyParts.map!(bodyPart=>bodyPart.vertices.length)));
 	//writeln("numFaces: ",std.algorithm.sum(bodyParts.map!(bodyPart=>bodyPart.vertices.length)));
 	//writeln("numBones: ",bones.length);
-	return Saxs!B(model.zfactor,scaling,bones,hitboxBones,positions,bodyParts);
+	auto result=Saxs!B(model.zfactor,scaling,bones,hitboxBones,positions,bodyParts);
+	if(sorchaChristmas){
+		// Local Christmas theme: Sorcha's outfit is painted onto copies of her textures.
+		import christmas_sorcha : paintSorchaOutfit;
+		textureImages=paintSorchaOutfit(result,textureImages);
+		foreach(i,ref bodyPart;result.bodyParts) bodyPart.texture=B.makeTexture(textureImages[i],false);
+	}
+	return result;
 }
 
 

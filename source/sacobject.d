@@ -668,7 +668,8 @@ final class SacObject(B){
 		else static assert(0);
 		auto model=saxsModls[dat2.saxsModel];
 		import assets : localChristmas;
-		saxsi=SaxsInstance!B(loadSaxs!B(model));
+		bool sorchaChristmas=localChristmas && tag==WizardTag.sorcha && dat2.saxsModel=="terg" && !(dat2.saxsModel in overrides);
+		saxsi=SaxsInstance!B(loadSaxs!B(model,sorchaChristmas));
 		auto anims=&dat2.animations;
 		auto animIDs=dat2.animations.animations[];
 		isPeasant_=peasantTags.canFind(tag);
@@ -714,8 +715,11 @@ final class SacObject(B){
 					addCharlotteHat!B(saxsi.saxs);
 				else if(tag==WizardTag.eldred && dat2.saxsModel=="oreh")
 					addEldredHat!B(saxsi.saxs);
-				else if(tag==WizardTag.sorcha && dat2.saxsModel=="terg")
+				else if(tag==WizardTag.sorcha && dat2.saxsModel=="terg"){
 					addSorchaHat!B(saxsi.saxs);
+					import christmas_sorcha : addSorchaFur;
+					addSorchaFur!B(saxsi.saxs);
+				}
 				else if(tag==WizardTag.ambassadorButa && dat2.saxsModel=="atub")
 					addButaHat!B(saxsi.saxs);
 				else if(tag==WizardTag.hachimen && dat2.saxsModel=="dorb")
