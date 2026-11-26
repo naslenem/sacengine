@@ -23,6 +23,7 @@ import christmas_caps : ChristmasCaps;
 import christmas_frost : applyWinterAtmosphere,winterProtectedModel;
 import christmas_spindrift : ChristmasSpindrift;
 import christmas_cozy : cozyWinterLook,applyCozyWinterAtmosphere;
+import christmas_snowfall : WinterSnowfall,snowfallStyles;
 
 final class SacScene: Scene{
 	//OBJAsset aOBJ;
@@ -59,6 +60,10 @@ final class SacScene: Scene{
 	@property ref SpellType spellbookTab(){ return info.spellbookTab; }
 	Renderer!DagonBackend renderer;
 	private ChristmasSnowfall christmasSnowfall;
+	// F9 cycles the local falling snow: 0 = classic, then snowfallStyles from light to dense.
+	private WinterSnowfall[snowfallStyles.length] winterSnowfalls;
+	private int snowfallChoice=0;
+	private MonoTime snowfallLabelUntil;
 	private ChristmasSpindrift christmasSpindrift;
 	private WinterTerrainBackend winterTerrain;
 	private WinterObjectBackend winterObjects;
@@ -250,15 +255,32 @@ final class SacScene: Scene{
 				winterTerrain.weatherField,terrainMaterialBackend.displacementTexture,gbuffer.positionTexture,width,height);
 		}
         if(christmasSnowfall) {
-            christmasSnowfall.lanterns=winterLanterns;
-            christmasSnowfall.draw(rc,winterSeconds);
+            if(snowfallChoice==0) {
+                christmasSnowfall.lanterns=winterLanterns;
+                christmasSnowfall.draw(rc,winterSeconds);
+            } else if(auto snowfall=winterSnowfalls[snowfallChoice-1]) {
+                snowfall.lanterns=winterLanterns;
+                snowfall.draw(rc,winterSeconds,gbuffer.positionTexture,width,height);
+            }
         }
+	}
+	// Local winter theme: F9 cycles the falling snow, unless the player bound F9 in hotkeys.txt.
+	private bool snowfallKeyBound(){
+		foreach(ref list;options.hotkeys.hotkeys) foreach(ref hotkey;list) if(hotkey.keycode==KEY_F9) return true;
+		return false;
+	}
+	private void nextSnowfall(){
+		snowfallChoice=(snowfallChoice+1)%cast(int)(winterSnowfalls.length+1);
+		snowfallLabelUntil=MonoTime.currTime+2.seconds;
 	}
 	override void renderEntities2D(RenderingContext* rc){
 		scope(exit) frameprof.markRender("hud");
 		super.renderEntities2D(rc);
 		updateMouse();
 		info.fps=eventManager.fps;
+		info.snowfallLabel=null;
+		if(christmasSnowfall&&MonoTime.currTime<snowfallLabelUntil)
+			info.snowfallLabel=snowfallChoice==0?"opad: klasyczny":snowfallStyles[snowfallChoice-1].label;
 		info.loadingScreenVisible=loadingScreenVisible();
 		info.gameBlackedOut=loadingStatus.initializingGame||!state&&lobbyNetwork; // (also while waiting for the game start)
 		info.loadingProgress=loadingStatus.progress;
@@ -332,6 +354,7 @@ final class SacScene: Scene{
 			shadowMap.tsb.zeroDisplacementTexture=winterTerrain.zeroDisplacementTexture;
 			winterObjects=New!WinterObjectBackend(assetManager);
 			christmasSnowfall=New!ChristmasSnowfall(assetManager);
+			foreach(i,ref snowfall;winterSnowfalls) snowfall=New!WinterSnowfall(assetManager,snowfallStyles[i]);
 			christmasSpindrift=New!ChristmasSpindrift(assetManager);
 		}
 
@@ -866,6 +889,7 @@ final class SacScene: Scene{
 
 	void control(Duration dt){
 		foreach(_;0..keyDown[KEY_F8]) info.fpsVisible=!info.fpsVisible;
+		if(christmasSnowfall&&keyDown[KEY_F9]&&!snowfallKeyBound()) foreach(_;0..keyDown[KEY_F9]) nextSnowfall();
 		if(loadingScreenControl()){
 			keyDown[]=0;
 			keyUp[]=0;

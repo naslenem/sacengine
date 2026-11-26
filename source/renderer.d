@@ -162,6 +162,7 @@ struct RenderInfo(B){
 	auto spellbookTab=SpellType.creature;
 	ActiveChatMessages activeChatMessages;
 	bool fpsVisible=false; // toggled with F8
+	string snowfallLabel; // local winter theme: snowfall style, shown for two seconds after F9
 	int fps=0;
 	float startCountdownProgress=float.nan; // loading bar before the synchronized game start (NaN: hidden)
 	bool loadingScreenVisible=false;
@@ -5243,6 +5244,28 @@ struct Renderer(B){
 		unbindFont(font,rc);
 	}
 
+	void renderSnowfallLabel(ref RenderInfo!B info,B.RenderContext rc){
+		if(!info.snowfallLabel.length) return;
+		auto font=SacFont!B.get(FontType.fndb);
+		auto hudScaling=info.hudScaling;
+		FormatSettings settings={flowType:FlowType.left, scale:hudScaling};
+		auto textSize=font.getSize(info.snowfallLabel,settings);
+		enum borderSize=8.0f;
+		auto size=Vector2f(textSize.x+2.0f*borderSize*hudScaling,12.0f*hudScaling);
+		auto upperLeft=Vector3f(4.0f*hudScaling,(info.fpsVisible?20.0f:4.0f)*hudScaling,0.0f); // below the FPS box
+		B.colorHUDMaterialBackend.bind(null,rc);
+		B.colorHUDMaterialBackend.bindDiffuse(whiteTexture);
+		B.colorHUDMaterialBackend.setColor(Color4f(0.0f,0.0f,0.0f,0.68f));
+		B.colorHUDMaterialBackend.setTransformationScaled(upperLeft,Quaternionf.identity(),Vector3f(size.x,size.y,0.0f),rc);
+		quad.render(rc);
+		B.colorHUDMaterialBackend.unbind(null,rc);
+		auto textPos=upperLeft+Vector3f(borderSize*hudScaling,2.0f*hudScaling,0.0f);
+		bindFont(font,rc);
+		setFontColor(font,Color4f(1.0f,1.0f,1.0f,1.0f));
+		drawText(font,info.snowfallLabel,textPos.x,textPos.y,settings,info,rc);
+		unbindFont(font,rc);
+	}
+
 	// text split into lines at \n and between words to fit into width (form units), each line centered
 	// text broken into lines at '\n' and between words to fit into width, each line centered horizontally, and the lines centered vertically within height (as the original does for the loading screen description)
 	void drawCenteredText(SacFont!B font,const(char)[] text,float left,float top,float width,float height,float scale,ref RenderInfo!B info,B.RenderContext rc){
@@ -6332,6 +6355,7 @@ struct Renderer(B){
 			renderSynchronizationForm(info,rc);
 			renderChatMessages(state,networkState,info,rc);
 			renderFPS(info,rc);
+			renderSnowfallLabel(info,rc);
 			renderStartCountdown(info,rc);
 			renderForms(forms,info,rc);
 			renderRectangleSelectFrame(info,rc);
@@ -6348,6 +6372,7 @@ struct Renderer(B){
 			renderSynchronizationForm(info,rc);
 			renderChatMessages(state,networkState,info,rc);
 			renderFPS(info,rc);
+			renderSnowfallLabel(info,rc);
 			renderStartCountdown(info,rc);
 			if(state) renderTriggerPresentation(options,state,info,rc);
 		}
