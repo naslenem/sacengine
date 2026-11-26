@@ -201,21 +201,35 @@ final class SacScene: Scene{
 	}
 
 
-	private int santaButaWizard(){
+	private bool isSantaButa(int id){
+		if(!id || !state.current.isValidTarget(id,TargetType.creature)) return false;
+		return state.current.movingObjectReadById!(
+			(ref objects,index)=>objects.sacObject.nttTag==WizardTag.ambassadorButa,()=>false)(id);
+	}
+	private int santaButaWizard(){ // the local player's own Buta (camera height)
 		if(!options.localChristmas || !state || !controller || controller.controlledSlot<0 ||
 		    controller.controlledSlot>=state.slots.length) return 0;
 		auto id=state.slots[controller.controlledSlot].wizard;
-		if(!id || !state.current.isValidTarget(id,TargetType.creature)) return 0;
-		auto isButa=state.current.movingObjectReadById!(
-			(ref objects,index)=>objects.sacObject.nttTag==WizardTag.ambassadorButa,()=>false)(id);
-		return isButa?id:0;
+		return isSantaButa(id)?id:0;
+	}
+	// Every player's Buta rides the sleigh, so all players with the local
+	// theme see the same thing. Drawing only: the game state is just read.
+	private int[] santaButaIds;
+	private const(int)[] santaButaWizards(){
+		santaButaIds.length=0;santaButaIds.assumeSafeAppend();
+		if(!options.localChristmas || !state) return santaButaIds;
+		foreach(i;0..state.slots.length){
+			auto id=state.slots[i].wizard;
+			if(isSantaButa(id) && !santaButaIds.canFind(id)) santaButaIds~=id;
+		}
+		return santaButaIds;
 	}
 
 	override void renderShadowCastingEntities3D(RenderingContext* rc){
 		scope(exit) frameprof.markRender("shadow");
 		super.renderShadowCastingEntities3D(rc);
 		if(!state) return;
-		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
+		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaIds: santaButaWizards()};
 		renderer.renderShadowCastingEntities3D(r3dopt,state.current,info,rc);
 		if(options.localChristmas) christmasDrifts.draw(state.current,info,rc);
 		if(options.localChristmas) christmasCaps.draw(state.current,info,rc);
@@ -234,7 +248,7 @@ final class SacScene: Scene{
 		}
 		super.renderOpaqueEntities3D(rc);
 		if(!state) return;
-		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
+		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaIds: santaButaWizards()};
 		renderer.renderOpaqueEntities3D(r3dopt,state.current,info,rc);
 		if(options.localChristmas) christmasDrifts.draw(state.current,info,rc);
 		if(options.localChristmas) christmasCaps.draw(state.current,info,rc);
@@ -244,7 +258,7 @@ final class SacScene: Scene{
 		scope(exit) frameprof.markRender("transparent");
 		super.renderTransparentEntities3D(rc);
 		if(!state) return;
-		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaId: santaButaWizard()};
+		typeof(renderer).R3DOpt r3dopt={enableWidgets: options.enableWidgets, enableBloodStains: options.enableBloodStains, enableScars: options.enableScars, committedFrame: state.committedFrame, santaButaIds: santaButaWizards()};
 		renderer.renderTransparentEntities3D(r3dopt,state.current,info,rc);
 		if(options.localChristmas) christmasLights.drawGlow(state.current,info,rc,winterSeconds);
 		float[16] winterLanterns=0;

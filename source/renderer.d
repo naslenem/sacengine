@@ -6,7 +6,7 @@ import dlib.math.portable;
 import dlib.math.vector, dlib.math.matrix, dlib.math.quaternion, dlib.math.transformation, dlib.math.utils: Axis, degtorad;
 import dlib.image.color;
 import std.stdio;
-import std.algorithm: min, max, among, map, filter, all, splitter, swap, countUntil;
+import std.algorithm: min, max, among, map, filter, all, splitter, swap, countUntil, canFind;
 import std.range: iota, walkLength, enumerate;
 import std.typecons: tuple, Tuple;
 import std.conv: to;
@@ -1438,33 +1438,43 @@ struct Renderer(B){
 		bool enableBloodStains=true;
 		bool enableScars=true;
 		int committedFrame=-1; // scars of later frames may still be rolled back
-		int santaButaId;
+		const(int)[] santaButaIds; // players' Buta wizards (local Christmas theme only)
 	}
 
 	private SantaButaRig!B santaButa;
+	private int[] santaCostumes,santaMounted,santaCostumeIndices;
 
 	void renderNTTs(RenderMode mode)(R3DOpt options,ObjectState!B state,ref RenderInfo!B info,B.RenderContext rc){
-		int mountedWizard=0;
 		static bool prepareSanta(T)(ref T objects,int index,Renderer!B* self,ObjectState!B state,
-			B.RenderContext rc,int* mountedWizard){
+			RenderInfo!B* info,B.RenderContext rc){
 			if(!self.santaButa.loadCostume(objects.sacObject)) return false;
 			static if(mode==RenderMode.opaque && T.renderMode==RenderMode.opaque){
-				if(!rc.shadowMode || !objects.creatureStatss[index].effects.stealth){
+				// Another side's Buta follows the same visibility rules as its
+				// regular model: hidden in the fog of war, not mounted while stealthed.
+				bool otherSide=info.renderSide!=objects.sides[index];
+				bool hidden=otherSide&&(
+					(state.fogOfWar3d&&!state.positionVisibleToSide(info.renderSide,objects.positions[index])) ||
+					!objects.creatureStates[index].mode.isVisibleToOtherSides ||
+					objects.creatureStatss[index].effects.stealth);
+				if(!hidden && (!rc.shadowMode || !objects.creatureStatss[index].effects.stealth)){
 					auto id=objects.ids[index];
 					if(self.santaButa.drawMounted(objects.sacObject,id,objects.positions[index],
 						objects.scales[index],objects.creatureStates[index],objects.animationStates[index],
 						objects.frames[index]/updateAnimFactor,state,rc))
-						*mountedWizard=id;
+						self.santaMounted~=id;
 				}
 			}
 			return true;
 		}
-		auto costumeWizard=options.santaButaId;
-		if(costumeWizard && (!state.isValidTarget(costumeWizard,TargetType.creature) ||
-			!state.movingObjectReadById!(prepareSanta,()=>false)(costumeWizard,&this,state,rc,&mountedWizard)))
-			costumeWizard=0;
+		santaCostumes.length=0;santaCostumes.assumeSafeAppend();
+		santaMounted.length=0;santaMounted.assumeSafeAppend();
+		foreach(id;options.santaButaIds){
+			if(!state.isValidTarget(id,TargetType.creature)) continue;
+			if(state.movingObjectReadById!(prepareSanta,()=>false)(id,&this,state,&info,rc))
+				santaCostumes~=id;
+		}
 
-		static void render(T)(ref T objects,Renderer!B* self,bool enableWidgets,ObjectState!B state,RenderInfo!B* info,B.RenderContext rc,int mountedWizard,int costumeWizard,bool onlyOpaqueEffects=false){ // TODO: why does this need to be static? DMD bug?
+		static void render(T)(ref T objects,Renderer!B* self,bool enableWidgets,ObjectState!B state,RenderInfo!B* info,B.RenderContext rc,const(int)[] mountedWizards,const(int)[] costumeWizards,bool onlyOpaqueEffects=false){ // TODO: why does this need to be static? DMD bug?
 			static if(is(typeof(objects.sacObject))){
 				auto sacObject=objects.sacObject;
 				enum isMoving=is(T==MovingObjects!(B, renderMode), RenderMode renderMode);
@@ -1489,11 +1499,21 @@ struct Renderer(B){
 				}else static assert(0);
 				B.Material[] costumeMaterials;
 				static if(isMoving){
-					int costumeIndex=-1;
-					if(costumeWizard && costumeWizard!=mountedWizard && sacObject.nttTag==WizardTag.ambassadorButa){
-						costumeIndex=cast(int)objects.ids.data.countUntil(costumeWizard);
-						if(costumeIndex>=0) costumeMaterials=self.santaButa.costumeMaterials(prepareMaterials,rc.shadowMode);
+					// Buta wizards drawn on the sleigh are skipped here; the others
+					// that wear the costume draw it instead of the regular model.
+					bool butaObjects=sacObject.nttTag==WizardTag.ambassadorButa&&costumeWizards.length;
+					const(int)[] mounted=butaObjects?mountedWizards:null;
+					auto costumeIndices=self.santaCostumeIndices;
+					costumeIndices.length=0;costumeIndices.assumeSafeAppend();
+					if(butaObjects){
+						foreach(id;costumeWizards){
+							if(mounted.canFind(id)) continue;
+							auto index=cast(int)objects.ids.data.countUntil(id);
+							if(index>=0) costumeIndices~=index;
+						}
+						if(costumeIndices.length) costumeMaterials=self.santaButa.costumeMaterials(prepareMaterials,rc.shadowMode);
 					}
+					self.santaCostumeIndices=costumeIndices;
 				}
 				foreach(i;0..materials.length+costumeMaterials.length){
 					bool costumePart=i>=materials.length;
@@ -1519,11 +1539,12 @@ struct Renderer(B){
 					static if(isMoving){
 						bool fasterStandupTimes=state.fasterStandupTimes;
 						auto mesh=costumePart?self.santaButa.costumeMeshes[i-materials.length]:sacObject.saxsi.meshes[i];
-						auto first=costumePart?costumeIndex:0;
-						auto end=costumePart?costumeIndex+1:objects.length;
-						foreach(j;first..end){ // TODO: use instanced rendering instead
+						auto count=costumePart?costumeIndices.length:objects.length;
+						foreach(k;0..count){ // TODO: use instanced rendering instead
+							auto j=costumePart?costumeIndices[k]:cast(int)k;
 							auto id=objects.ids[j];
-							if(id==mountedWizard || (!costumePart && j==costumeIndex)) continue;
+							if(mounted.length && mounted.canFind(id)) continue;
+							if(!costumePart && costumeIndices.length && costumeIndices.canFind(j)) continue;
 							if(rc.shadowMode&&objects.creatureStatss[j].effects.stealth) continue;
 							material.backend.setTransformationScaled(objects.positions[j], objects.rotations[j], objects.scales[j]*Vector3f(1.0f,1.0f,1.0f), rc);
 							Vector4f information;
@@ -3951,7 +3972,7 @@ struct Renderer(B){
 			}else static assert(0);
 		}
 		with(EachByTypeFlags)
-			state.eachByType!(render,movingFirst|particlesBeforeEffects|opaqueEffectsBeforeParticles)(&this,options.enableWidgets,state,&info,rc,mountedWizard,costumeWizard);
+			state.eachByType!(render,movingFirst|particlesBeforeEffects|opaqueEffectsBeforeParticles)(&this,options.enableWidgets,state,&info,rc,santaMounted,santaCostumes);
 	}
 
 	bool selectionUpdated=false;
